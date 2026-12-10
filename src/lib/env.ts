@@ -104,18 +104,28 @@ function isVercelPreviewUrl(url: string): boolean {
   }
 }
 
+function extractOrigin(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return "";
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, "");
+  }
+}
+
 export function getAppBaseUrl(requestOrigin?: string): string {
-  const cleanOrigin = requestOrigin?.trim().replace(/\/+$/, "");
+  const cleanOrigin = extractOrigin(requestOrigin);
   if (cleanOrigin && !isVercelPreviewUrl(cleanOrigin)) {
     return cleanOrigin;
   }
 
   const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   if (vercelProdHost) {
-    return `https://${vercelProdHost.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}`;
+    return `https://${vercelProdHost.replace(/^https?:\/\//i, "").replace(/\/.*$/, "")}`;
   }
 
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+  const configured = extractOrigin(process.env.NEXT_PUBLIC_APP_URL);
   if (configured && !isVercelPreviewUrl(configured)) {
     return configured;
   }
