@@ -17,10 +17,12 @@ import {
 import { ZevLogo } from "@/components/brand/zev-logo";
 import { CountdownTimer } from "@/components/quiz/countdown-timer";
 import { LeaderboardView } from "@/components/quiz/leaderboard-view";
+import { SoundToggle } from "@/components/quiz/sound-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { quizSoundEngine } from "@/lib/audio/quiz-sound-engine";
 import type { StudentStatePayload } from "@/lib/sessions/server-session";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -67,6 +69,49 @@ export function StudentPlayClient({
   const currentQuestionId = state?.currentQuestion?.id ?? null;
   const questionPhaseKey = `${currentQuestionId ?? "none"}:${state?.session.question_phase ?? "none"}`;
   const localExpired = expiredQuestionKey === questionPhaseKey;
+  const prevPhaseRef = React.useRef<string>(
+    `${state?.session.status ?? "none"}:${state?.session.current_question_index ?? -1}:${state?.session.question_phase ?? "none"}`
+  );
+
+  // Synchronized BGM & Sound Effects for Students
+  React.useEffect(() => {
+    if (!state) return;
+    if (state.session.status === "waiting") {
+      quizSoundEngine.setBgm("waiting");
+    } else if (
+      state.session.status === "active" &&
+      state.session.question_phase === "open" &&
+      !localExpired
+    ) {
+      quizSoundEngine.setBgm("question", state.session.current_question_index);
+    } else {
+      quizSoundEngine.setBgm("none");
+    }
+    return () => {
+      quizSoundEngine.setBgm("none");
+    };
+  }, [
+    state,
+    localExpired,
+  ]);
+
+  React.useEffect(() => {
+    if (!state) return;
+    const nextKey = `${state.session.status}:${state.session.current_question_index}:${state.session.question_phase}`;
+    if (nextKey === prevPhaseRef.current) return;
+    prevPhaseRef.current = nextKey;
+
+    if (
+      state.session.status === "active" &&
+      state.session.question_phase === "open"
+    ) {
+      quizSoundEngine.playQuestionStart();
+    } else if (state.session.status === "ended") {
+      quizSoundEngine.playVictoryFanfare();
+    } else if (state.session.question_phase === "revealed") {
+      quizSoundEngine.playRevealResult(state.myAnswer?.is_correct ?? false);
+    }
+  }, [state]);
 
   const fetchLatestState = React.useCallback(async () => {
     try {
@@ -221,6 +266,7 @@ export function StudentPlayClient({
         return;
       }
 
+      quizSoundEngine.playSubmitPop();
       setState((prev) =>
         prev && prev.currentQuestion
           ? {
@@ -271,6 +317,7 @@ export function StudentPlayClient({
         return;
       }
 
+      quizSoundEngine.playSubmitPop();
       setState((prev) =>
         prev && prev.currentQuestion
           ? {
@@ -336,10 +383,11 @@ export function StudentPlayClient({
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
           <ZevLogo href="/" size="sm" />
           <div className="flex items-center gap-2">
+            <SoundToggle playingBgm={isWaiting || isQuestionOpen} />
             <Badge variant="neutral" className="font-mono">
               {session.join_code}
             </Badge>
-            <Badge variant="default" className="max-w-[140px] truncate">
+            <Badge variant="default" className="max-w-[120px] truncate">
               {participant.display_name}
             </Badge>
           </div>
@@ -542,6 +590,9 @@ export function StudentPlayClient({
                   questionDeadlineAt={session.question_deadline_at}
                   isOpen={isQuestionOpen}
                   onExpire={() => setExpiredQuestionKey(questionPhaseKey)}
+                  onTickSecond={(sec) => {
+                    if (sec <= 5) quizSoundEngine.playCountdownTick();
+                  }}
                 />
 
                 <h2 className="text-xl font-extrabold leading-snug text-slate-950 sm:text-2xl">
@@ -612,7 +663,9 @@ export function StudentPlayClient({
                         <p className="text-sm font-extrabold">
                           {myAnswer
                             ? myAnswer.is_correct
-                              ? "Correct!"
+                              ? (myAnswer.score_awarded ?? 0) >= 800
+                                ? "⚡ Lightning Fast & Correct!"
+                                : "🎯 Correct!"
                               : "Incorrect"
                             : "No answer submitted"}
                         </p>

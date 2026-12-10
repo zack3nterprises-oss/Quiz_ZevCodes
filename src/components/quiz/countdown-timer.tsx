@@ -10,6 +10,7 @@ interface CountdownTimerProps {
   questionDeadlineAt: string | null;
   isOpen: boolean;
   onExpire?: () => void;
+  onTickSecond?: (secondsLeft: number) => void;
 }
 
 /**
@@ -22,6 +23,7 @@ export function CountdownTimer({
   questionDeadlineAt,
   isOpen,
   onExpire,
+  onTickSecond,
 }: CountdownTimerProps) {
   const offsetMsRef = React.useRef(0);
   const [remainingMs, setRemainingMs] = React.useState<number>(() => {
@@ -33,6 +35,7 @@ export function CountdownTimer({
   });
 
   const expiredFiredRef = React.useRef(false);
+  const lastSecRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     const serverMs = new Date(serverNow).getTime();
@@ -41,6 +44,7 @@ export function CountdownTimer({
 
   React.useEffect(() => {
     expiredFiredRef.current = false;
+    lastSecRef.current = null;
   }, [questionStartedAt, questionDeadlineAt]);
 
   React.useEffect(() => {
@@ -54,6 +58,13 @@ export function CountdownTimer({
       const estServerNow = Date.now() + offsetMsRef.current;
       const left = Math.max(0, deadlineMs - estServerNow);
       setRemainingMs(left);
+      const sec = Math.ceil(left / 1000);
+      if (sec !== lastSecRef.current) {
+        lastSecRef.current = sec;
+        if (sec > 0) {
+          onTickSecond?.(sec);
+        }
+      }
       if (left <= 0 && !expiredFiredRef.current) {
         expiredFiredRef.current = true;
         onExpire?.();
@@ -66,7 +77,7 @@ export function CountdownTimer({
       window.clearInterval(timer);
       window.clearTimeout(immediate);
     };
-  }, [questionDeadlineAt, isOpen, onExpire]);
+  }, [questionDeadlineAt, isOpen, onExpire, onTickSecond]);
 
   const effectiveRemainingMs = isOpen && questionDeadlineAt ? remainingMs : 0;
 

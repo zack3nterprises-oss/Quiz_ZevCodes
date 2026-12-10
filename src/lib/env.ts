@@ -94,13 +94,37 @@ export function isTeacherEmailAllowed(email?: string | null): boolean {
   return allowed.includes(email.trim().toLowerCase());
 }
 
-export function getAppBaseUrl(requestOrigin?: string): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, "");
+function isVercelPreviewUrl(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname;
+    // Vercel preview deployment URLs include `<project>-<9char>-<team>.vercel.app`
+    return /-[a-z0-9]{9}-[a-z0-9-]+\.vercel\.app$/i.test(hostname);
+  } catch {
+    return false;
   }
-  if (requestOrigin) {
-    return requestOrigin.replace(/\/+$/, "");
+}
+
+export function getAppBaseUrl(requestOrigin?: string): string {
+  const cleanOrigin = requestOrigin?.trim().replace(/\/+$/, "");
+  if (cleanOrigin && !isVercelPreviewUrl(cleanOrigin)) {
+    return cleanOrigin;
+  }
+
+  const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProdHost) {
+    return `https://${vercelProdHost.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}`;
+  }
+
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
+  if (configured && !isVercelPreviewUrl(configured)) {
+    return configured;
+  }
+
+  if (cleanOrigin) {
+    return cleanOrigin;
+  }
+  if (configured) {
+    return configured;
   }
   return "http://localhost:3000";
 }

@@ -18,7 +18,12 @@ export async function GET(
     return NextResponse.json({ error: "Invalid session ID." }, { status: 400 });
   }
 
-  const origin = new URL(request.url).origin;
+  const forwardedHost =
+    request.headers.get("x-forwarded-host") || request.headers.get("host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  const origin = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL(request.url).origin;
   const admin = createSupabaseAdminClient();
   const snapshot = await buildTeacherSessionSnapshot(
     admin,

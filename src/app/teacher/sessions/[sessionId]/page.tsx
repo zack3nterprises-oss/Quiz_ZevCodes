@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { LiveSessionClient } from "@/components/teacher/live-session-client";
 import { TeacherShell } from "@/components/teacher/teacher-shell";
@@ -14,11 +15,19 @@ async function TeacherLiveSessionContent({
 }) {
   const { sessionId } = await params;
   const teacher = await requireTeacherPage();
+  const hdrs = await headers();
+  const forwardedHost = hdrs.get("x-forwarded-host") || hdrs.get("host");
+  const forwardedProto = hdrs.get("x-forwarded-proto") || "https";
+  const requestOrigin = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : undefined;
+
   const admin = createSupabaseAdminClient();
   const snapshot = await buildTeacherSessionSnapshot(
     admin,
     sessionId,
-    teacher.userId
+    teacher.userId,
+    requestOrigin
   );
 
   if (!snapshot) {

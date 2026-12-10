@@ -65,12 +65,28 @@ describe("Environment & Teacher Auth Guard", () => {
     );
   });
 
-  it("normalizes app base URL cleanly", () => {
+  it("normalizes app base URL cleanly and avoids Vercel preview URLs", () => {
     const prev = process.env.NEXT_PUBLIC_APP_URL;
+    const prevVercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
     process.env.NEXT_PUBLIC_APP_URL = "https://quiz.zevcodes.com/";
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
     assert.equal(getAppBaseUrl(), "https://quiz.zevcodes.com");
+
+    // Never return a protected Vercel preview URL if clean production URL or origin exists
+    process.env.NEXT_PUBLIC_APP_URL =
+      "https://quizzevcodes-ikcxakggy-zack3nterprises-7071.vercel.app";
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = "quizzevcodes.vercel.app";
+    assert.equal(getAppBaseUrl(), "https://quizzevcodes.vercel.app");
+    assert.equal(
+      getAppBaseUrl("https://quizzevcodes.vercel.app"),
+      "https://quizzevcodes.vercel.app"
+    );
+
     if (prev !== undefined) process.env.NEXT_PUBLIC_APP_URL = prev;
     else delete process.env.NEXT_PUBLIC_APP_URL;
+    if (prevVercel !== undefined)
+      process.env.VERCEL_PROJECT_PRODUCTION_URL = prevVercel;
+    else delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
   });
 
   it("protects /teacher/* and /api/teacher/* in src/proxy.ts", () => {

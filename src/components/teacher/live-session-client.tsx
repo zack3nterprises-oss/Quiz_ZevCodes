@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import {
   AlertCircle,
   ArrowRight,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { CountdownTimer } from "@/components/quiz/countdown-timer";
 import { LeaderboardView } from "@/components/quiz/leaderboard-view";
+import { SoundToggle } from "@/components/quiz/sound-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +34,7 @@ import {
 } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { quizSoundEngine } from "@/lib/audio/quiz-sound-engine";
 import type { TeacherSessionSnapshot } from "@/lib/sessions/server-session";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -55,8 +58,101 @@ export function LiveSessionClient({
   const [activeTab, setActiveTab] = React.useState<
     "participants" | "leaderboard" | "monitoring"
   >("participants");
+  const [clientJoinUrl, setClientJoinUrl] = React.useState<string>(
+    initialSnapshot.joinUrl
+  );
+  const [clientQrDataUrl, setClientQrDataUrl] = React.useState<string>(
+    initialSnapshot.qrDataUrl
+  );
 
   const sessionId = snapshot.session.id;
+  const prevParticipantCountRef = React.useRef(
+    initialSnapshot.participants.length
+  );
+  const prevPhaseKeyRef = React.useRef(
+    `${initialSnapshot.session.status}:${initialSnapshot.session.current_question_index}:${initialSnapshot.session.question_phase}`
+  );
+
+  // Always anchor Join URL & QR Code to the teacher's active browser origin
+  // so scanning QR never redirects students to a protected preview deployment URL.
+  React.useEffect(() => {
+    const publicJoinUrl = `${window.location.origin}/join?code=${encodeURIComponent(
+      snapshot.session.join_code
+    )}`;
+    if (publicJoinUrl === snapshot.joinUrl) {
+      return;
+    }
+
+    let cancelled = false;
+    QRCode.toDataURL(publicJoinUrl, {
+      width: 320,
+      margin: 2,
+      color: { dark: "#0B1220", light: "#FFFFFF" },
+    })
+      .then((dataUrl) => {
+        if (!cancelled) {
+          setClientJoinUrl(publicJoinUrl);
+          setClientQrDataUrl(dataUrl);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.session.join_code, snapshot.joinUrl]);
+
+  // Interactive BGM & SFX synchronized to live session phases
+  React.useEffect(() => {
+    if (snapshot.session.status === "waiting") {
+      quizSoundEngine.setBgm("waiting");
+    } else if (
+      snapshot.session.status === "active" &&
+      snapshot.session.question_phase === "open"
+    ) {
+      quizSoundEngine.setBgm(
+        "question",
+        snapshot.session.current_question_index
+      );
+    } else {
+      quizSoundEngine.setBgm("none");
+    }
+    return () => {
+      quizSoundEngine.setBgm("none");
+    };
+  }, [
+    snapshot.session.status,
+    snapshot.session.question_phase,
+    snapshot.session.current_question_index,
+  ]);
+
+  React.useEffect(() => {
+    if (snapshot.participants.length > prevParticipantCountRef.current) {
+      quizSoundEngine.playJoinChime();
+    }
+    prevParticipantCountRef.current = snapshot.participants.length;
+  }, [snapshot.participants.length]);
+
+  React.useEffect(() => {
+    const key = `${snapshot.session.status}:${snapshot.session.current_question_index}:${snapshot.session.question_phase}`;
+    if (key === prevPhaseKeyRef.current) return;
+    prevPhaseKeyRef.current = key;
+
+    if (
+      snapshot.session.status === "active" &&
+      snapshot.session.question_phase === "open"
+    ) {
+      quizSoundEngine.playQuestionStart();
+    } else if (snapshot.session.status === "ended") {
+      quizSoundEngine.playVictoryFanfare();
+    } else if (snapshot.session.question_phase === "revealed") {
+      quizSoundEngine.playRevealResult(null);
+    }
+  }, [
+    snapshot.session.status,
+    snapshot.session.current_question_index,
+    snapshot.session.question_phase,
+  ]);
 
   const refreshSnapshot = React.useCallback(async () => {
     try {
@@ -196,7 +292,7 @@ export function LiveSessionClient({
 
   async function copyJoinLink() {
     try {
-      await navigator.clipboard.writeText(snapshot.joinUrl);
+      await navigator.clipboard.writeText(clientJoinUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -248,6 +344,13 @@ export function LiveSessionClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <SoundToggle
+            playingBgm={
+              session.status === "waiting" ||
+              (session.status === "active" &&
+                session.question_phase === "open")
+            }
+          />
           {session.status === "ended" ? (
             <Link href={`/teacher/sessions/${sessionId}/results`}>
               <Button>
@@ -313,14 +416,14 @@ export function LiveSessionClient({
               <div className="mx-auto w-fit rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={snapshot.qrDataUrl}
+                  src={clientQrDataUrl}
                   alt={`QR Code to join session ${session.join_code}`}
                   className="h-48 w-48"
                 />
               </div>
 
               <p className="break-all font-mono text-xs text-slate-500">
-                {snapshot.joinUrl}
+                {clientJoinUrl}
               </p>
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-left">
